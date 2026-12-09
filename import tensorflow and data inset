@@ -1,0 +1,165 @@
+import tensorflow as tf
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+import numpy as np
+import cv2
+import matplotlib.pyplot as plt
+from google.colab import files
+from IPython.display import clear_output
+import time
+
+print("✅ Libraries imported successfully!")
+print("📁 Upload your dataset ZIP file (must contain folders: Fire / Smoke / Normal)")
+from google.colab import files
+from IPython.display import clear_output
+
+uploaded = files.upload()
+clear_output()
+
+import zipfile, os
+for filename in uploaded:
+    with zipfile.ZipFile(filename, 'r') as zip_ref:
+        zip_ref.extractall("/content/dataset")
+print("✅ Dataset extracted to /content/dataset")
+IMG_SIZE = (128, 128)
+BATCH_SIZE = 32
+
+datagen = ImageDataGenerator(
+    rescale=1./255,
+    horizontal_flip=True,
+    rotation_range=15,
+    zoom_range=0.2,
+    validation_split=0.2
+)
+
+train_gen = datagen.flow_from_directory(
+    "/content/dataset",
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical",
+    subset="training"
+)
+
+val_gen = datagen.flow_from_directory(
+    "/content/dataset",
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical",
+    subset="validation"
+)
+
+classes = list(train_gen.class_indices.keys())
+print("✅ Classes found:", classes)
+model = Sequential([
+    Conv2D(32, (3,3), activation='relu', input_shape=(128,128,3)),
+    MaxPooling2D(2,2),
+    Conv2D(64, (3,3), activation='relu'),
+    MaxPooling2D(2,2),
+    Flatten(),
+    Dense(128, activation='relu'),
+    Dropout(0.3),
+    Dense(len(classes), activation='softmax')
+])
+
+model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+model.summary()
+
+print("🎥 Upload your CCTV video file (mp4 format preferred)")
+uploaded_video = files.upload()
+video_path = list(uploaded_video.keys())[0]
+print("✅ Video uploaded:", video_path)
+cap = cv2.VideoCapture(video_path)
+w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+fps = cap.get(cv2.CAP_PROP_FPS) or 20
+
+fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+out = cv2.VideoWriter("detected_output.mp4", fourcc, fps, (w, h))
+
+alert_log = []
+frame_idx = 0
+
+print("🚀 Detecting fire/smoke... Please wait.\n")
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        break
+    frame_idx += 1
+
+    # --- Preprocess Frame ---
+    img = cv2.resize(frame, IMG_SIZE)
+    img = img.astype("float32") / 255.0
+    img = np.expand_dims(img, axis=0)
+
+    # --- Predict ---
+    prediction = model.predict(img, verbose=0)[0]
+    idx = np.argmax(prediction)
+    label = classes[idx]
+    prob = float(prediction[idx])
+
+    # --- Annotate Frame ---
+    color = (0,255,0) if label == "Normal" else (0,0,255)
+    cv2.putText(frame, f"{label} {prob:.2f}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2)
+
+    out.write(frame)
+
+    if label in ["Fire", "Smoke"]:
+        alert_log.append(f"{label} detected at frame {frame_idx} (prob: {prob:.2f})")
+
+    # --- Show Frame in Colab ---
+    frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    plt.imshow(frame_rgb)
+    plt.axis("off")
+    display(plt.gcf())
+    clear_output(wait=True)
+
+cap.release()
+out.release()
+print("\n✅ Detection completed — video saved as detected_output.mp4")from google.colab import files, drive
+import os
+import shutil
+
+# Files produced by your pipeline
+video_file = "detected_output.mp4"
+log_file = "alert_log.txt"
+
+# 1) Save alert_log (if not already saved)
+if 'alert_log' in globals():
+    with open(log_file, "w") as f:
+        for a in alert_log:
+            f.write(a + "\n")
+    print(f"Saved alert log to: {log_file}")
+else:
+    print("Warning: 'alert_log' not found in globals(). Skipping save step.")
+
+# 2) Helper to safely download or copy to Drive
+def safe_get(path):
+    if not os.path.exists(path):
+        print(f"Error: file not found -> {path}")
+        return
+    try:
+        files.download(path)
+        print(f"Triggered download for: {path}")
+    except Exception as e:
+        print(f"files.download failed: {e}")
+        print("Attempting to copy file to Google Drive (/content/drive/MyDrive/)...")
+        try:
+            drive.mount('/content/drive', force_remount=True)
+            dst = f"/content/drive/MyDrive/{os.path.basename(path)}"
+            shutil.copy(path, dst)
+            print(f"Copied to Drive: {dst}")
+        except Exception as e2:
+            print("Failed to copy to Drive:", e2)
+
+# 3) Try to download video and log
+safe_get(video_file)
+safe_get(log_file)
+safe_get(log_file)
+with open("alert_log.txt", "w") as f:
+    for a in alert_log:
+        f.write(a + "\n")
+
+print(f"📝 {len(alert_log)} alerts logged in alert_log.txt")
