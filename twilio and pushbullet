@@ -1,0 +1,34 @@
+!pip install twilio
+from twilio.rest import Client
+
+# 🔹 Twilio credentials
+account_sid = "YOUR_TWILIO_ACCOUNT_SID"
+auth_token = "YOUR_TWILIO_AUTH_TOKEN"
+twilio_number = "YOUR_TWILIO_PHONE_NUMBER"  # e.g. "+1415XXXXXXX"
+to_number = "YOUR_VERIFIED_PHONE_NUMBER"    # e.g. "+91XXXXXXXXXX"
+
+client = Client(account_sid, auth_token)
+
+# 🔹 If any fire/smoke detected, send alert
+if alert_log:
+    alert_message = "\n".join(alert_log)
+    message = client.messages.create(
+        body=f"🚨 Fire/Smoke Detected!\n\n{alert_message}",
+        from_=twilio_number,
+        to=to_number
+    )
+    print(f"📱 SMS Alert Sent! SID: {message.sid}")
+else:
+    print("✅ No alerts detected. No SMS sent.")
+!pip install pushbullet.py
+from pushbullet import Pushbullet
+
+# 🔹 Add your Access Token
+pb = Pushbullet("YOUR_ACCESS_TOKEN")
+
+if alert_log:
+    alert_message = "\n".join(alert_log)
+    pb.push_note("🚨 Fire/Smoke Detected", alert_message)
+    print("📲 Mobile notification sent via Pushbullet!")
+else:
+    print("✅ No fire/smoke detected.")
